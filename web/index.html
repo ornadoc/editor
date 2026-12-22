@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ornadoc Editor - write once, preview as web, PDF and slides</title>
+<meta name="description" content="Write Ornadoc in your browser and see it live as a web page, a PDF or a PowerPoint deck. Nothing leaves your device.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="https://ornadoc.com" title="Ornadoc home"><img src="logo-white.svg" alt="Ornadoc" width="116" height="32"></a>
+  <span class="brand-tag">Editor</span>
+  <input id="name" class="doc-name" value="untitled" aria-label="Document name" spellcheck="false">
+  <span class="saved" id="saved" aria-live="polite"></span>
+  <div class="bar-actions">
+    <details class="menu menu-right">
+      <summary class="primary">Export</summary>
+      <div class="menu-list">
+        <button data-export="pdf"><b>PDF</b><small>Opens print - choose "Save as PDF"</small></button>
+        <button data-export="pptx"><b>PowerPoint (.pptx)</b><small>Slide decks only</small></button>
+        <button data-export="html"><b>Web page (.html)</b><small>One file, works offline</small></button>
+        <button data-export="orna"><b>Source (.orna)</b><small>Ctrl+S</small></button>
+      </div>
+    </details>
+    <a class="help" href="https://ornadoc.com/docs/" target="_blank" rel="noopener" title="Ornadoc documentation">Docs</a>
+  </div>
+</header>
+
+<nav class="mobile-tabs" aria-label="View">
+  <button class="on" data-show="edit">Write</button>
+  <button data-show="preview">Preview</button>
+</nav>
+
+<main class="split" id="split" data-show="edit">
+  <section class="pane edit-pane" aria-label="Source">
+    <div class="pane-head edit-head" role="toolbar" aria-label="Document">
+      <details class="menu">
+        <summary>New</summary>
+        <div class="menu-list">
+          <button data-template="document"><b>Document</b><small>A report or proposal, ready to print</small></button>
+          <button data-template="slides"><b>Slide deck</b><small>Present in the browser, export to PowerPoint</small></button>
+          <button data-template="page"><b>Web page</b><small>A landing or product page</small></button>
+          <button data-template="blank"><b>Blank</b><small>Start from an empty page</small></button>
+        </div>
+      </details>
+      <button class="tool" id="open" title="Open a .orna or .md file - or drop it on the editor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Open</button>
+      <span class="tool-sep" aria-hidden="true"></span>
+      <details class="menu">
+        <summary>Insert</summary>
+        <div class="menu-list">
+          <button data-snippet="heading"><b>Heading</b></button>
+          <button data-snippet="box"><b>Callout box</b></button>
+          <button data-snippet="cards"><b>Cards</b></button>
+          <button data-snippet="chart"><b>Chart</b></button>
+          <button data-snippet="table"><b>Table</b></button>
+          <button data-snippet="pagebreak"><b>Page break</b><small>Starts a new PDF page or slide</small></button>
+          <button data-snippet="slide"><b>New slide</b><small>In a deck: --- on its own line</small></button>
+        </div>
+      </details>
+    </div>
+    <div class="code" id="code">
+      <pre class="gutter" id="gutter" aria-hidden="true">1</pre>
+      <div class="edit-wrap">
+        <pre class="hl" id="hl" aria-hidden="true"></pre>
+        <textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Ornadoc source - Ctrl+Space for suggestions"></textarea>
+      </div>
+    </div>
+    <button class="problem" id="problem" hidden></button>
+  </section>
+
+  <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="Resize panes" tabindex="0"></div>
+
+  <section class="pane preview-pane" aria-label="Preview">
+    <div class="pane-head">
+      <div class="seg" role="group" aria-label="Preview as">
+        <button data-mode="web" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>Web</button>
+        <button data-mode="pdf" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h8l5 5v15H6z"/><path d="M14 2v5h5M9 13h7M9 17h7"/></svg>PDF</button>
+        <button data-mode="slides" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M12 16v4M8 20h8"/></svg>PowerPoint</button>
+      </div>
+      <div class="seg seg-sm" id="devices" role="group" aria-label="Screen size">
+        <button data-device="desktop" aria-pressed="true" title="Desktop"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="1.5"/><path d="M8 21h8M12 17v4"/></svg><span class="sr">Desktop</span></button>
+        <button data-device="tablet" aria-pressed="false" title="Tablet (768px)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M11 18h2"/></svg><span class="sr">Tablet</span></button>
+        <button data-device="phone" aria-pressed="false" title="Phone (390px)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg><span class="sr">Phone</span></button>
+      </div>
+      <label class="theme-pick"><span class="sr">Theme</span>
+        <select id="theme">
+          <option value="">Theme: default</option>
+          <option value="light">Theme: light</option><option value="dark">Theme: dark</option><option value="sepia">Theme: sepia</option><option value="ocean">Theme: ocean</option><option value="auto" title="Follows the reader's light or dark setting">Theme: auto</option>
+        </select>
+      </label>
+      <span class="status" id="status" aria-live="polite">Loading renderer...</span>
+      <button class="download" id="download" title="Download what the preview shows"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span class="dl-word">Download </span><span id="download-label">HTML</span></button>
+    </div>
+    <div class="stage" id="stage">
+      <div class="frame-box" id="box">
+        <iframe class="front" title="Preview" sandbox="allow-scripts allow-modals allow-popups allow-popups-to-escape-sandbox"></iframe>
+        <iframe title="Preview" sandbox="allow-scripts allow-modals allow-popups allow-popups-to-escape-sandbox" inert></iframe>
+      </div>
+      <div class="empty" id="empty" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M12 16v4M8 20h8"/></svg>
+        <h2>This document is not a slide deck yet</h2>
+        <p>PowerPoint export works on decks: add <code>layout: slides</code> to the front matter, then separate slides with <code>---</code> on its own line.</p>
+        <button class="primary" id="make-slides">Turn it into slides</button>
+      </div>
+      <div class="loading" id="loading"><span class="spinner"></span>Loading the Ornadoc renderer...</div>
+    </div>
+    <p class="hint" id="hint"></p>
+  </section>
+</main>
+<input type="file" id="file" accept=".orna,.md,.markdown,.txt,text/markdown,text/plain" hidden>
+<script src="wasm_exec.js"></script>
+<script src="complete.js"></script>
+<script src="syntax.js"></script>
+<script src="suggest.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

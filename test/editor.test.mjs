@@ -1,0 +1,132 @@
+// End-to-end: serves dist/ and drives the editor in headless Chrome: live
+// render, errors with a line, the Web / PDF / PowerPoint previews and the
+// .pptx export. Run after ./build.sh. SHOTS=dir also saves screenshots.
+import { test } from 'node:test';
+import assert from 'node:assert';
+import { createServer } from 'node:http';
+import { readFile, writeFile } from 'node:fs/promises';
+import { extname, join, resolve, normalize } from 'node:path';
+import { launch } from '../../website/test/chrome.mjs';
+
+const dist = resolve('dist');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.orna': 'text/plain' };
+
+function serve() {
+  const server = createServer(async (req, res) => {
+    const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
+    try {
+      const body = await readFile(join(dist, path.endsWith('/') ? path + 'index.html' : path));
+      res.writeHead(200, { 'content-type': TYPES[extname(path) || '.html'] || 'application/octet-stream' }).end(body);
+    } catch { res.writeHead(404).end(); }
+  });
+  return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok(server)));
+}
+
+const until = (tab, expr, ms = 20000) => tab.eval(`new Promise((ok, fail) => { const t0 = Date.now();
+  (function poll() { let v; try { v = ${expr}; } catch (e) {} if (v) return ok(v); if (Date.now() - t0 > ${ms}) return fail(new Error('timeout: ' + ${JSON.stringify(expr)})); setTimeout(poll, 50); })(); })`);
+
+async function shot(tab, name) {
+  if (!process.env.SHOTS) return;
+  const { result } = await tab.send('Page.captureScreenshot', { format: 'png' });
+  await writeFile(join(process.env.SHOTS, name + '.png'), Buffer.from(result.data, 'base64'));
+}
+
+test('editor renders live and previews as web, PDF and PowerPoint', async () => {
+  const server = await serve();
+  const { tab, close } = await launch();
+  const type = (src) => tab.eval(`(() => { const e = document.querySelector('#src'); e.focus(); e.select(); document.execCommand('insertText', false, ${JSON.stringify(src)}); })()`);
+  try {
+    await tab.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await tab.goto(`http://127.0.0.1:${server.address().port}/`);
+    await until(tab, `document.querySelector('#status').textContent.startsWith('Up to date')`);
+    await until(tab, `document.querySelector('#loading').hidden`);
+    assert.match(await tab.eval(`document.querySelector('#src').value`), /layout: slides/, 'starts with the slides template');
+    await new Promise((r) => setTimeout(r, 800));
+    await shot(tab, '1-web-slides');
+
+    // A syntax error points at its line and keeps the last preview.
+    await type('---\ntitle: T\n---\n# Hi\n\n::: chart bar\nlabels: a, b\nX: 1, nope\n:::\n');
+    await until(tab, `!document.querySelector('#problem').hidden`);
+    assert.match(await tab.eval(`document.querySelector('#problem').textContent`), /^Line \d+/);
+    await shot(tab, '2-error');
+
+    await type('---\ntitle: Report\n---\n# Report\n\nFirst page.\n\n::: pagebreak\n\n## Second page\n\nMore text.\n');
+    await until(tab, `document.querySelector('#problem').hidden`);
+
+    // PDF: Paged.js lays out pages, then the frame sizes to the page (A4 is 794px).
+    await tab.eval(`document.querySelector('[data-mode=pdf]').click()`);
+    await until(tab, `document.querySelector('#box').style.width === '842px'`); // A4 page + margin
+    await new Promise((r) => setTimeout(r, 500));
+    await shot(tab, '3-pdf');
+
+    // PowerPoint needs a deck; the button turns the document into one.
+    await tab.eval(`document.querySelector('[data-mode=slides]').click()`);
+    assert.strictEqual(await tab.eval(`document.querySelector('#empty').hidden`), false);
+    assert.strictEqual(await tab.eval(`document.querySelector('#download').disabled`), true, 'no .pptx without a deck');
+    await shot(tab, '4-not-a-deck');
+    await tab.eval(`document.querySelector('#make-slides').click()`);
+    await until(tab, `document.querySelector('#empty').hidden`);
+    assert.match(await tab.eval(`document.querySelector('#src').value`), /^---\ntitle: Report\nlayout: slides\n---/);
+    const pk = await tab.eval(`(() => { const r = orna.pptx(document.querySelector('#src').value); return r.error || String.fromCharCode(r.bytes[0], r.bytes[1]); })()`);
+    assert.strictEqual(pk, 'PK', 'pptx export is a zip');
+    await new Promise((r) => setTimeout(r, 800));
+    await shot(tab, '5-pptx');
+    assert.strictEqual(await tab.eval(`document.querySelector('#download').disabled ? '' : document.querySelector('#download').querySelector('#download-label').textContent`), '.pptx');
+
+    // Insert menu and theme picker edit the source.
+    await tab.eval(`document.querySelector('[data-snippet=box]').click()`);
+    assert.match(await tab.eval(`document.querySelector('#src').value`), /\n---\n[^]*::: box tip/, 'inserted after the front matter');
+    await tab.eval(`(() => { const s = document.querySelector('#theme'); s.value = 'dark'; s.dispatchEvent(new Event('change')); })()`);
+    assert.match(await tab.eval(`document.querySelector('#src').value`), /\ntheme:\n  name: dark\n/);
+
+    // Syntax colors and suggestions while typing.
+    assert.ok(await tab.eval(`document.querySelectorAll('#hl .t-kw').length > 0 && document.querySelectorAll('#hl .t-key').length > 0`), 'block names and keys are colored');
+    await tab.eval(`(() => { const e = document.querySelector('#src'); e.focus(); e.setSelectionRange(e.value.length, e.value.length);
+      for (const c of '\\n::: ch') document.execCommand('insertText', false, c); })()`);
+    await until(tab, `!document.querySelector('#suggest').hidden`);
+    assert.strictEqual(await tab.eval(`document.querySelector('#suggest [aria-selected=true] b').textContent`), 'chart');
+    await shot(tab, '5b-suggest');
+    await tab.eval(`document.querySelector('#src').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+    assert.match(await tab.eval(`document.querySelector('#src').value`), /::: chart bar title:"Title"\nlabels: Q1, Q2, Q3\n/, 'Enter inserts the chart snippet');
+    assert.strictEqual(await tab.eval(`(() => { const e = document.querySelector('#src'); return e.value.slice(e.selectionStart, e.selectionEnd); })()`), 'bar', 'the first placeholder is selected');
+
+    // Phone layout: one pane at a time.
+    await tab.eval(`document.querySelector('[data-mode=web]').click()`);
+    await tab.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    assert.strictEqual(await tab.eval(`document.documentElement.scrollWidth <= 390`), true, 'fits a phone');
+    await shot(tab, '6-phone');
+  } finally {
+    await close();
+    server.close();
+  }
+});
+
+test('starter templates paginate in the PDF view and show in every view', async () => {
+  const server = await serve();
+  const { tab, close } = await launch();
+  try {
+    await tab.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await tab.goto(`http://127.0.0.1:${server.address().port}/`);
+    await until(tab, `document.querySelector('#status').textContent.startsWith('Up to date')`);
+    await tab.eval(`window.confirm = () => true; window.__ready = []; addEventListener('message', (e) => e.data && e.data.orna === 'ready' && __ready.push(e.data.width))`);
+    for (const [t, pageWidth] of [['document', 794], ['slides', 1280], ['page', 816]]) { // A4, a 16:9 slide, Letter
+      await tab.eval(`document.querySelector('[data-mode=web]').click(); document.querySelector('[data-template=${t}]').click()`);
+      await until(tab, `document.querySelector('#name').value === '${t}' && document.querySelector('#problem').hidden`);
+      await new Promise((r) => setTimeout(r, 600));
+      await shot(tab, `t-${t}-web`);
+      const t0 = Date.now();
+      await tab.eval(`__ready = []; document.querySelector('[data-mode=pdf]').click()`);
+      // Paged.js reports the page width once it has laid out every page.
+      assert.strictEqual(await until(tab, `__ready.find((w) => w > 0)`), pageWidth, `${t}: PDF pages`);
+      console.log(`# ${t}: paginated in ${Date.now() - t0} ms`);
+      await new Promise((r) => setTimeout(r, 300));
+      await shot(tab, `t-${t}-pdf`);
+      await tab.eval(`document.querySelector('[data-mode=slides]').click()`);
+      await new Promise((r) => setTimeout(r, 800));
+      await shot(tab, `t-${t}-pptx`);
+    }
+  } finally {
+    await close();
+    server.close();
+  }
+});

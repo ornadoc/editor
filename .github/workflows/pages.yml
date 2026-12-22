@@ -1,0 +1,70 @@
+# Builds the editor and publishes it to GitHub Pages (editor.ornadoc.com) when a
+# version tag (v1.2.3) is pushed. build.sh reads files from the vscode-ornadoc and
+# website repos, so they are checked out next to this one, as on a dev machine.
+name: Pages
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: editor
+          persist-credentials: false
+
+      - uses: actions/checkout@v5
+        with:
+          repository: ornadoc/vscode-ornadoc
+          path: vscode-ornadoc
+          persist-credentials: false
+
+      - uses: actions/checkout@v5
+        with:
+          repository: ornadoc/website
+          path: website
+          persist-credentials: false
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: editor/wasm/go.mod
+          cache: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Build
+        run: editor/build.sh
+
+      - name: Test
+        working-directory: editor
+        run: node --test test/*.test.mjs
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: editor/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
