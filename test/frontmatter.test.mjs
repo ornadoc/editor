@@ -18,3 +18,12 @@ assert.strictEqual(setMeta('---\ntitle: T\ntheme:\n  name: x\n---\nb', 'layout',
 assert.strictEqual(setMeta('# Hi\n', 'layout', 'slides'), '---\nlayout: slides\n---\n# Hi\n');
 assert.strictEqual(setMeta('# Hi\n', 'theme.name', 'dark'), '---\ntheme:\n  name: dark\n---\n# Hi\n');
 });
+test('comments after values are not part of them, and stay when the value changes', () => {
+  const doc = '---\ntitle: "A # B" # quoted\ntheme: # colors\n  name: ocean  # light or dark\n  accent: #6d28d9\n---\nb';
+  assert.strictEqual(getMeta(doc, 'title'), 'A # B');
+  assert.strictEqual(getMeta(doc, 'theme.name'), 'ocean');
+  assert.strictEqual(getMeta(doc, 'theme.accent'), '#6d28d9');
+  assert.strictEqual(setMeta(doc, 'theme.name', 'dark'), doc.replace('ocean', 'dark'));
+  assert.strictEqual(getMeta('---\ntheme:\n  name: # none\n---\n', 'theme.name'), '');
+  assert.strictEqual(getMeta('---\r\ntheme:\r\n  name: dark # x\r\n---\r\n', 'theme.name'), 'dark');
+});

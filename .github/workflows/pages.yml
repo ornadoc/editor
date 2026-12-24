@@ -1,6 +1,8 @@
 # Builds the editor and publishes it to GitHub Pages (editor.ornadoc.com) when a
 # version tag (v1.2.3) is pushed. build.sh reads files from the vscode-ornadoc and
 # website repos, so they are checked out next to this one, as on a dev machine.
+# Only if one of ornadoc, vscode-ornadoc or website is private: the repository secret
+# ORNADOC_READ_TOKEN must hold a fine-grained token with Contents: read on them.
 name: Pages
 
 on:
@@ -28,12 +30,14 @@ jobs:
         with:
           repository: ornadoc/vscode-ornadoc
           path: vscode-ornadoc
+          token: ${{ secrets.ORNADOC_READ_TOKEN || github.token }}
           persist-credentials: false
 
       - uses: actions/checkout@v5
         with:
           repository: ornadoc/website
           path: website
+          token: ${{ secrets.ORNADOC_READ_TOKEN || github.token }}
           persist-credentials: false
 
       - uses: actions/setup-go@v6
@@ -44,6 +48,11 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+
+      - name: Let git read the private Ornadoc repo
+        env:
+          TOKEN: ${{ secrets.ORNADOC_READ_TOKEN }}
+        run: '[[ -z "$TOKEN" ]] || git config --global url."https://x-access-token:${TOKEN}@github.com/ornadoc/".insteadOf "https://github.com/ornadoc/"'
 
       - name: Build
         run: editor/build.sh

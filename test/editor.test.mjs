@@ -73,7 +73,7 @@ test('editor renders live and previews as web, PDF and PowerPoint', async () => 
     await shot(tab, '5-pptx');
     assert.strictEqual(await tab.eval(`document.querySelector('#download').disabled ? '' : document.querySelector('#download').querySelector('#download-label').textContent`), '.pptx');
 
-    // Insert menu and theme picker edit the source.
+    // Component toolbar and theme picker edit the source.
     await tab.eval(`document.querySelector('[data-snippet=box]').click()`);
     assert.match(await tab.eval(`document.querySelector('#src').value`), /\n---\n[^]*::: box tip/, 'inserted after the front matter');
     await tab.eval(`(() => { const s = document.querySelector('#theme'); s.value = 'dark'; s.dispatchEvent(new Event('change')); })()`);
@@ -95,6 +95,39 @@ test('editor renders live and previews as web, PDF and PowerPoint', async () => 
     await tab.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
     assert.strictEqual(await tab.eval(`document.documentElement.scrollWidth <= 390`), true, 'fits a phone');
     await shot(tab, '6-phone');
+  } finally {
+    await close();
+    server.close();
+  }
+});
+
+test('every toolbar button inserts a component that renders', async () => {
+  const server = await serve();
+  const { tab, close } = await launch();
+  try {
+    await tab.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await tab.goto(`http://127.0.0.1:${server.address().port}/`);
+    await until(tab, `document.querySelector('#status').textContent.startsWith('Up to date')`);
+    const click = (key, src, at) => tab.eval(`(() => { const e = document.querySelector('#src'); e.value = ${JSON.stringify(src)}; e.setSelectionRange(${at}, ${at});
+      document.querySelector('.toolbox [data-snippet=${key}]').click(); return { src: e.value, snippet: SNIPPETS['${key}'], error: orna.render(e.value).error || '' }; })()`);
+    const keys = await tab.eval(`[...document.querySelectorAll('.toolbox [data-snippet]')].map((b) => b.dataset.snippet)`);
+    assert.deepStrictEqual([...keys].sort(), await tab.eval('Object.keys(SNIPPETS).sort()'), 'one button per snippet');
+    const doc = '---\ntitle: T\n---\nHello world\n';
+    for (const key of keys) {
+      const r = await click(key, doc, doc.length);
+      assert.strictEqual(r.src, `${doc}\n${r.snippet}\n`, key);
+      assert.strictEqual(r.error, '', key);
+    }
+    const mid = await click('toc', doc, doc.indexOf(' world'));
+    assert.strictEqual(mid.src, '---\ntitle: T\n---\nHello world\n\n::: toc\n\n', 'a cursor inside a line does not split it');
+    const inFm = await click('toc', doc, 6);
+    assert.strictEqual(inFm.src, '---\ntitle: T\n---\n\n::: toc\n\nHello world\n', 'never inside the front matter');
+
+    // All components in one document, for the screenshot.
+    await tab.eval(`(() => { const e = document.querySelector('#src'); e.value = ''; document.querySelectorAll('.toolbox [data-snippet]').forEach((b) => b.click()); })()`);
+    await until(tab, `document.querySelector('#status').textContent.startsWith('Up to date')`);
+    await new Promise((r) => setTimeout(r, 1000));
+    await shot(tab, 'toolbox');
   } finally {
     await close();
     server.close();

@@ -10,13 +10,22 @@ const frames = [...box.querySelectorAll('iframe')];
 const STORE = 'ornadoc-editor';
 const DEVICES = { desktop: 0, tablet: 768, phone: 390 };
 const PAGED = new URL('paged.js', location.href).href;
-const BLANK = '---\ntitle: Untitled\n---\n# Untitled\n\nStart writing here. Plain Markdown works, and so do Ornadoc blocks - see the Insert menu.\n';
+const BLANK = '---\ntitle: Untitled\n---\n# Untitled\n\nStart writing here. Plain Markdown works, and so do Ornadoc blocks - click one in the toolbar above to add it.\n';
 const SNIPPETS = {
   heading: '## Heading\n',
   box: '::: box tip title:"Good to know"\nWrite the tip here.\n:::\n',
   cards: '::: grid 2\n::: card title:"First point"\nA short sentence.\n:::\n::: card title:"Second point"\nAnother short sentence.\n:::\n:::\n',
   chart: '::: chart bar title:"Sales"\nlabels: Q1, Q2, Q3, Q4\nSales: 12, 34, 72, 130\n:::\n',
   table: '| Item | Qty | Price |\n|------|----:|------:|\n| Apples | 3 | $2.40 |\n| Pears | 2 | $1.90 |\n',
+  button: '::: button href:"https://example.com"\nGet started\n:::\n',
+  image: '::: figure src:"https://ornadoc.com/favicon.svg" caption:"Describe the image" width:120px\n',
+  steps: '::: steps\n1. **Plan** - decide what to build\n2. **Build** - make the first version\n3. **Ship** - share it\n:::\n',
+  timeline: '::: timeline\n- **January** - Project starts\n- **March** - First release\n:::\n',
+  tabs: '::: tabs\n::: tab title:"First"\nText in the first tab.\n:::\n::: tab title:"Second"\nText in the second tab.\n:::\n:::\n',
+  details: '::: details title:"Read more"\nText shown when opened.\n:::\n',
+  section: '::: section background:"linear-gradient(135deg, #4f46e5, #9333ea)" color:white\n## Banner title\n\nA short message.\n:::\n',
+  math: '```math\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n```\n',
+  toc: '::: toc\n',
   pagebreak: '::: pagebreak\n',
   slide: '---\n\n## New slide\n\n',
 };
@@ -45,12 +54,14 @@ function save() {
 
 // ---- Front matter ----
 const FM = /^---\r?\n([\s\S]*?)\r?\n?---[ \t]*(\r?\n|$)/;
+// What follows "key:" is a value, then maybe a comment: a # with a space on both sides, outside the quotes.
+const VALUE = /^(\s*(?:".*?"|'.*?')|.*?)((?:^|\s+)#(?:\s.*)?)?\s*$/;
 // key is "layout" (top level) or "theme.name" (a key inside a group), as the engine reads them.
 function findKey(lines, key) {
   const [group, name] = key.includes('.') ? key.split('.') : ['', key];
   let g = -1, end = lines.length;
   if (group) {
-    g = lines.findIndex((l) => new RegExp(`^${group}:\\s*$`).test(l));
+    g = lines.findIndex((l) => new RegExp(`^${group}:\\s*(#(\\s.*)?)?$`).test(l));
     if (g < 0) return { group, name, g, at: -1, end };
     for (end = g + 1; end < lines.length && (/^\s/.test(lines[end]) || !lines[end].trim()); end++);
     while (end > g + 1 && !lines[end - 1].trim()) end--;
@@ -63,14 +74,14 @@ function getMeta(src, key) {
   const m = src.match(FM);
   if (!m) return '';
   const lines = m[1].split('\n'), k = findKey(lines, key);
-  return k.at < 0 ? '' : lines[k.at].slice(lines[k.at].indexOf(':') + 1).trim().replace(/^["']|["']$/g, '');
+  return k.at < 0 ? '' : lines[k.at].slice(lines[k.at].indexOf(':') + 1).match(VALUE)[1].trim().replace(/^["']|["']$/g, '');
 }
 function setMeta(src, key, value) {
   const m = src.match(FM);
   const lines = m ? m[1].split('\n').filter((l, i, all) => l || all.length > 1) : [];
   const k = findKey(lines, key);
   const line = (k.group ? '  ' : '') + `${k.name}: ${value}`;
-  if (k.at >= 0 && value) lines[k.at] = lines[k.at].match(/^\s*/)[0] + `${k.name}: ${value}`;
+  if (k.at >= 0 && value) lines[k.at] = lines[k.at].match(/^\s*/)[0] + `${k.name}: ${value}` + (lines[k.at].slice(lines[k.at].indexOf(':') + 1).match(VALUE)[2] || '');
   else if (k.at >= 0) {
     lines.splice(k.at, 1);
     const left = lines.slice(k.g + 1, k.end - 1);
@@ -101,7 +112,9 @@ function setSource(next) {
 }
 function insertBlock(text) {
   const fm = ed.value.match(FM);
-  const pos = Math.max(ed.selectionEnd, fm ? fm[0].length : 0), before = ed.value.slice(0, pos); // never inside the front matter
+  let at = ed.selectionEnd;
+  if (at && ed.value[at - 1] !== '\n') at = (ed.value + '\n').indexOf('\n', at); // mid-line: after the line, not inside it
+  const pos = Math.max(at, fm ? fm[0].length : 0), before = ed.value.slice(0, pos); // never inside the front matter
   const gap = !before || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
   replaceRange(pos, pos, gap + text + (ed.value.slice(pos).startsWith('\n') ? '' : '\n'));
 }
@@ -172,7 +185,7 @@ const DECK_CSS = `@media screen{html,body{height:auto!important;overflow:auto!im
 .orna-slide{position:relative!important;visibility:visible!important;width:100%!important;max-width:1000px;margin:0 auto 20px!important;box-shadow:0 2px 12px rgba(0,0,0,.2);border-radius:4px;counter-increment:s}
 .orna-slide::after{content:counter(s);position:absolute;right:1.4cqw;bottom:1cqw;font:600 1.3cqw system-ui;opacity:.45}.orna-deck-n{display:none!important}}`;
 // No @media here: Paged.js rewrites the page's styles and drops screen-only rules.
-// Decks print one 1280x720 slide per page, so their PDF view needs no Paged.js.
+// Decks print one slide per page (1280x720 unless pdf.size says otherwise), so their PDF view needs no Paged.js.
 const DECK_PDF_CSS = `html,body{background:#e9ecf3!important;height:auto!important;overflow:auto!important}.orna-deck{display:block!important;padding:24px 0!important}
 .orna-slide{margin:0 auto 24px!important;box-shadow:0 2px 12px rgba(0,0,0,.2)}`;
 const PAGED_CSS = `html,body{background:#e9ecf3!important}.pagedjs_pages{padding:24px 0}

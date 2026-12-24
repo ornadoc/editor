@@ -18,3 +18,4 @@ node --test test/*.test.mjs             # after a build, in a real Chrome (Node 
 - The preview runs in a sandboxed iframe without `allow-same-origin`, so a document's scripts cannot reach the editor or its storage.
 - Work is saved in the browser's local storage. One document at a time; files a document refers to (`include`, `src=`, local images) cannot be read - paste data inline instead.
 - **Hosting:** serve `dist/` from any static host. Send `orna.wasm` as `application/wasm` (the editor falls back if not) and compressed: it is about 25 MB raw, about 6 MB with gzip or brotli.
+- **Publishing:** pushing a version tag (`git tag v1.2.3 && git push origin v1.2.3`) builds, tests and publishes to GitHub Pages (`.github/workflows/pages.yml`). It needs, once: Settings > Pages > Source set to "GitHub Actions", and a `v*` tag rule in Settings > Environments > `github-pages`.

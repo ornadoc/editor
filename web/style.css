@@ -1,5 +1,6 @@
 :root {
-  --brand: #4f46e5; --brand-ink: #fff; --accent: #fbbf24;
+  /* From the logo, as on ornadoc.com: --bar is the dark band, --accent the main action on it (its text is --bar, never white). */
+  --brand: #4f46e5; --brand-ink: #fff; --bar: #1e1b4b; --accent: #fbbf24;
   --bg: #f6f7fb; --panel: #fff; --line: #e3e6ef; --ink: #1c2233; --muted: #5d6578;
   --code-bg: #fff; --gutter: #9aa1b2; --stage: #e9ecf3; --hover: #eef0fb;
   --danger-bg: #fff1f0; --danger: #b42318;
@@ -28,9 +29,10 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
 /* Top bar */
-.bar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: linear-gradient(120deg, #312e81, #6d28d9); color: #fff; flex: none; }
+.bar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--bar); color: #fff; flex: none; }
+.bar :focus-visible { outline-color: var(--accent); }
 .brand { display: flex; }
-.brand-tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: rgba(255,255,255,.16); }
+.brand-tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--accent); color: var(--bar); }
 .doc-name { margin-left: 8px; width: 16ch; min-width: 6ch; padding: 5px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #fff; font-weight: 600; }
 .doc-name:hover { border-color: rgba(255,255,255,.3); }
 .doc-name:focus { background: rgba(0,0,0,.2); border-color: rgba(255,255,255,.5); outline: none; }
@@ -41,8 +43,8 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .menu > summary::-webkit-details-marker { display: none; }
 .menu > summary::after { content: ""; width: 6px; height: 6px; margin: -3px 0 0 4px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); opacity: .8; }
 .menu > summary:hover, .help:hover, .menu[open] > summary { background: rgba(255,255,255,.14); }
-.menu > summary.primary { background: #fff; color: #312e81; font-weight: 600; }
-.menu > summary.primary:hover, .menu[open] > summary.primary { background: #eef0ff; }
+.menu > summary.primary { background: var(--accent); color: var(--bar); font-weight: 600; }
+.menu > summary.primary:hover, .menu[open] > summary.primary { background: var(--accent); filter: brightness(.9); }
 .menu-list { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; min-width: 260px; padding: 6px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(15,18,40,.22); }
 .menu-right .menu-list { left: auto; right: 0; }
 .menu-list button { display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 7px; background: none; text-align: left; }
@@ -87,7 +89,10 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .edit-head { gap: 6px; }
 .edit-head .menu > summary, .tool { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 5px 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font-weight: 500; }
 .edit-head .menu > summary:hover, .edit-head .menu[open] > summary, .tool:hover { background: var(--hover); }
-.tool-sep { width: 1px; height: 20px; margin: 0 4px; background: var(--line); }
+.toolbox { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--line); flex: none; }
+.toolbox button { display: flex; flex-direction: column; align-items: center; gap: 3px; flex: none; min-width: 56px; padding: 5px 4px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-size: 11px; line-height: 1.2; white-space: nowrap; }
+.toolbox button:hover { background: var(--hover); color: var(--ink); }
+.toolbox svg { width: 18px; height: 18px; }
 .pane-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-height: 55px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex: none; }
 .seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; }
 .seg button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-weight: 500; min-height: 30px; }
@@ -138,6 +143,7 @@ button.primary:hover { background: #4338ca; }
   .mobile-tabs button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
   .split { display: flex; }
   .splitter { display: none; }
+  .toolbox { flex-wrap: nowrap; overflow-x: auto; }
   .pane { flex: 1; }
   .split[data-show="edit"] .preview-pane, .split[data-show="preview"] .edit-pane { display: none; }
   .seg button { padding: 5px 8px; }

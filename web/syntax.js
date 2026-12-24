@@ -40,7 +40,9 @@
         if (i === 0) return t('punct', l);
         if (/^\s*#/.test(l)) return t('com', l);
         const kv = /^(\s*)([\w-]+)(:)(.*)$/.exec(l);
-        return kv ? kv[1] + t('key', kv[2]) + t('punct', kv[3]) + t('str', kv[4]) : esc(l);
+        if (!kv) return esc(l);
+        const val = /^(\s*(?:".*?"|'.*?')|.*?)((?:^|\s+)#(?:\s.*)?)?\s*$/.exec(kv[4])[1]; // the rest is a comment
+        return kv[1] + t('key', kv[2]) + t('punct', kv[3]) + t('str', val) + t('com', kv[4].slice(val.length));
       }
       const f = /^(\s*)(```+|~~~+)(.*)$/.exec(l);
       if (fence) {
