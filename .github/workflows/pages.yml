@@ -1,7 +1,7 @@
 # Builds the editor and publishes it to GitHub Pages (editor.ornadoc.com) when a
-# version tag (v1.2.3) is pushed. build.sh reads files from the vscode-ornadoc and
-# website repos, so they are checked out next to this one, as on a dev machine.
-# Only if one of ornadoc, vscode-ornadoc or website is private: the repository secret
+# version tag (v1.2.3) is pushed. build.sh reads files from the vscode-ornadoc,
+# website and plugin-mermaid repos, so they are checked out next to this one, as on a dev machine.
+# Only if one of ornadoc, vscode-ornadoc, website or plugin-mermaid is private: the repository secret
 # ORNADOC_READ_TOKEN must hold a fine-grained token with Contents: read on them.
 name: Pages
 
@@ -37,6 +37,13 @@ jobs:
         with:
           repository: ornadoc/website
           path: website
+          token: ${{ secrets.ORNADOC_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - uses: actions/checkout@v5
+        with:
+          repository: ornadoc/plugin-mermaid
+          path: plugin-mermaid
           token: ${{ secrets.ORNADOC_READ_TOKEN || github.token }}
           persist-credentials: false
 

@@ -32,7 +32,7 @@ const SNIPPETS = {
 const HINTS = {
   web: (deck) => deck ? 'Click the preview, then use the arrow keys to move between slides.' : '',
   pdf: () => 'Laid out page by page, as it prints. Download PDF opens the print dialog: choose "Save as PDF".',
-  slides: () => 'Close to the .pptx: PowerPoint keeps text, lists, tables, chart data and pictures, not the exact look of cards and diagrams.',
+  slides: () => 'Close to the .pptx: PowerPoint keeps text, lists, tables and pictures; charts and diagrams become pictures, and cards keep only their text.',
 };
 
 const saved = load();
@@ -202,7 +202,8 @@ const PAGED_CSS = `html,body{background:#e9ecf3!important}.pagedjs_pages{padding
 
 // Calls back once mermaid diagrams have drawn (at most 5 s), like the
 // virtual-time budget `orna pdf` gives scripts.
-const SETTLED = `function settled(cb){var t0=Date.now();(function p(){var w=[].some.call(document.querySelectorAll('.orna-mermaid pre'),function(e){return !e.querySelector('svg')&&!/error/i.test(e.textContent)});if(!w||Date.now()-t0>5000)return cb();setTimeout(p,50)})()}`;
+const SETTLED = `var bad=false;addEventListener('unhandledrejection',function(){bad=true}); // a diagram with a mistake
+function settled(cb){var t0=Date.now();(function p(){var w=!bad&&[].some.call(document.querySelectorAll('.mermaid pre'),function(e){return !e.querySelector('svg')});if(!w||Date.now()-t0>5000)return cb();setTimeout(p,50)})()}`;
 
 // The sandboxed frames have no HTTP cache, so a <script src> would download
 // Paged.js again on every edit: fetch it once here and inline it.
@@ -318,16 +319,68 @@ function toast(msg) {
   document.body.append(t);
   setTimeout(() => t.remove(), 6000);
 }
+// Runs in a frame showing a one-block deck: sends the block as a PNG, two pixels
+// per CSS pixel, without the slide's background and trimmed. The page goes
+// through an SVG image, the only way a browser lets a page draw HTML.
+const DRAW = `history.replaceState=function(){};${SETTLED}
+function send(png){parent.postMessage({ornaDrawn:png},'*')}
+function draw(){
+var W=1280,H=720,page=document.documentElement.cloneNode(true);
+page.querySelectorAll('script,.orna-deck-n').forEach(function(e){e.remove()});
+var css=document.createElement('style');
+css.textContent='html,body,.orna-deck,.orna-slide{background:none!important;box-shadow:none!important}.orna-slide{position:static!important;transform:none!important}pre{border:0!important}*{animation:none!important}';
+page.querySelector('body').append(css);
+var img=new Image();
+img.onerror=function(){send(null)};
+img.onload=function(){try{
+var c=document.createElement('canvas'),g=c.getContext('2d');c.width=W*2;c.height=H*2;g.drawImage(img,0,0,c.width,c.height);
+var px=new Uint32Array(g.getImageData(0,0,c.width,c.height).data.buffer),x0=c.width,y0=c.height,x1=-1,y1=-1;
+for(var i=0;i<px.length;i++)if(px[i]){var x=i%c.width,y=(i-x)/c.width;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+if(x1<0)return send(null);
+var o=document.createElement('canvas');o.width=x1-x0+1;o.height=y1-y0+1;o.getContext('2d').drawImage(c,-x0,-y0);
+o.toBlob(function(b){if(!b)return send(null);b.arrayBuffer().then(function(a){send(new Uint8Array(a))})});
+}catch(e){send(null)}};
+img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="'+W+'" height="'+H+'"><foreignObject width="100%" height="100%">'+new XMLSerializer().serializeToString(page)+'</foreignObject></svg>');
+}
+addEventListener('load',function(){settled(function(){if(bad)send(null);else draw()})});`;
+
+// drawBlock returns the PNG of a one-block deck, or null if this browser cannot draw it.
+function drawBlock(html) {
+  if (!html) return Promise.resolve(null);
+  return new Promise((ok) => {
+    const f = Object.assign(document.createElement('iframe'), { className: 'draw-frame', title: 'Drawing', inert: true });
+    f.setAttribute('sandbox', 'allow-scripts');
+    const done = (png) => { clearTimeout(timer); removeEventListener('message', got); f.remove(); ok(png); };
+    const got = (e) => { if (e.source === f.contentWindow && e.data && 'ornaDrawn' in e.data) done(e.data.ornaDrawn instanceof Uint8Array ? e.data.ornaDrawn : null); };
+    const timer = setTimeout(done, 15000, null);
+    addEventListener('message', got);
+    f.srcdoc = html.replace(/<head[^>]*>/i, (m) => `${m}<script>${DRAW}</script>`);
+    document.body.append(f);
+  });
+}
+
+let exporting = false;
+async function exportDeck() {
+  if (exporting) return;
+  exporting = true;
+  try {
+    const src = ed.value, name = fileName('.pptx'), d = window.orna.drawings(src);
+    if (d.error) return toast(d.error);
+    if (d.pages.length) toast('Drawing the charts and diagrams...');
+    const pngs = [];
+    for (const page of d.pages) pngs.push(await drawBlock(page)); // one at a time: each diagram page holds megabytes of script
+    const r = window.orna.pptx(src, pngs);
+    if (r.error) return toast(r.error);
+    if (pngs.includes(null)) toast('Some charts or diagrams could not be drawn: they are in the .pptx as text.');
+    download(name, r.bytes, 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+  } finally { exporting = false; }
+}
 function exportAs(kind) {
   if (kind === 'orna') return download(fileName('.orna'), ed.value, 'text/markdown');
   if (!last) return toast('Fix the error first: there is no preview to export yet.');
   if (!problem.hidden && kind !== 'pptx') toast('The document has an error: exporting the last version without one.');
   if (kind === 'html') return download(fileName('.html'), last.html, 'text/html');
-  if (kind === 'pptx') {
-    const r = window.orna.pptx(ed.value);
-    if (r.error) return toast(r.error);
-    return download(fileName('.pptx'), r.bytes, 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
-  }
+  if (kind === 'pptx') return exportDeck();
   // PDF: Chrome's own print engine, the same one `orna pdf` uses.
   const f = Object.assign(document.createElement('iframe'), { className: 'print-frame', title: 'Print' });
   f.setAttribute('sandbox', 'allow-scripts allow-modals');

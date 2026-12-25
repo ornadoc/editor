@@ -1,8 +1,9 @@
 // Command wasm exposes the Ornadoc renderer to the browser editor as
-// globalThis.orna = { render(src), pptx(src), version }.
+// globalThis.orna = { render(src), drawings(src), pptx(src, pngs), version }.
 package main
 
 import (
+	"errors"
 	"syscall/js"
 
 	ornadoc "github.com/ornadoc/ornadoc"
@@ -21,9 +22,42 @@ func render(_ js.Value, args []js.Value) any {
 	return map[string]any{"html": string(r.HTML), "layout": r.Meta["layout"], "title": r.Meta["title"]}
 }
 
-// deck returns { bytes } (a Uint8Array of the .pptx) or { error }.
+// drawings returns { pages }, an HTML page for each chart and diagram of a
+// deck, or { error }. The browser draws them, which Go cannot wait for, so the
+// pictures come back in a second call: pptx.
+func drawings(_ js.Value, args []js.Value) any {
+	pages := []any{}
+	_, err := pptx.BuildWith([]byte(args[0].String()), ornadoc.Options{}, func(_ string, deck []byte) ([]byte, error) {
+		r, err := ornadoc.RenderWith(deck, ornadoc.Options{})
+		if err != nil {
+			pages = append(pages, "") // keeps the order; nothing to draw
+			return nil, err
+		}
+		pages = append(pages, string(r.HTML))
+		return nil, errNotDrawn
+	})
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
+	return map[string]any{"pages": pages}
+}
+
+var errNotDrawn = errors.New("not drawn")
+
+// deck returns { bytes } (a Uint8Array of the .pptx) or { error }. Its second
+// argument has the PNG (Uint8Array) of each page of drawings, or null.
 func deck(_ js.Value, args []js.Value) any {
-	b, err := pptx.Build([]byte(args[0].String()), ornadoc.Options{})
+	next := 0
+	b, err := pptx.BuildWith([]byte(args[0].String()), ornadoc.Options{}, func(string, []byte) ([]byte, error) {
+		i := next
+		next++
+		if len(args) < 2 || i >= args[1].Length() || args[1].Index(i).IsNull() {
+			return nil, errNotDrawn
+		}
+		png := make([]byte, args[1].Index(i).Length())
+		js.CopyBytesToGo(png, args[1].Index(i))
+		return png, nil
+	})
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}
@@ -33,6 +67,7 @@ func deck(_ js.Value, args []js.Value) any {
 }
 
 func main() {
-	js.Global().Set("orna", map[string]any{"render": js.FuncOf(render), "pptx": js.FuncOf(deck), "version": version})
+	registerMermaid()
+	js.Global().Set("orna", map[string]any{"render": js.FuncOf(render), "drawings": js.FuncOf(drawings), "pptx": js.FuncOf(deck), "version": version})
 	select {} // keep the functions alive
 }

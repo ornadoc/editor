@@ -153,6 +153,7 @@ button.primary:hover { background: #4338ca; }
 
 .toast { position: fixed; z-index: 50; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: min(560px, calc(100vw - 32px)); padding: 10px 16px; border-radius: 9px; background: #1c2233; color: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.3); font-size: 13px; }
 .print-frame { position: fixed; left: -10000px; top: 0; width: 1000px; height: 800px; border: 0; }
+.draw-frame { position: fixed; left: -10000px; top: 0; width: 1280px; height: 720px; border: 0; }
 
 /* A narrow preview pane drops the status, then the word "Download", so the Download button stays on the row. */
 .preview-pane { container-type: inline-size; }

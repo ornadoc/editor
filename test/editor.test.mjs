@@ -101,6 +101,34 @@ test('editor renders live and previews as web, PDF and PowerPoint', async () => 
   }
 });
 
+test('the .pptx has charts and diagrams as pictures', async () => {
+  const server = await serve();
+  const { tab, close } = await launch();
+  try {
+    await tab.goto(`http://127.0.0.1:${server.address().port}/`);
+    await until(tab, `document.querySelector('#status').textContent.startsWith('Up to date')`);
+    const chart = '::: chart bar title:"Sales" legend:bottom animate:draw\nlabels: a, b\nX: 1, 2\nY: 2, 3\n:::\n';
+    const src = (diagram) => `---\nlayout: slides\ntheme:\n  name: dark\n---\n## A\n\n${chart}\n---\n\n## B\n\n\`\`\`mermaid\n${diagram}\n\`\`\`\n`;
+    // Exports as the button does; returns the size of each picture given to the exporter (null: not drawn) and the file.
+    const run = (s) => tab.eval(`(async () => { const real = [download, orna.pptx]; let out, pics; download = (n, bytes) => { out = bytes; };
+      orna.pptx = (src, pngs) => { pics = pngs.map((p) => { const v = p && new DataView(p.buffer); return v && [v.getUint32(16), v.getUint32(20)]; }); return real[1](src, pngs); };
+      ed.value = ${JSON.stringify(s)}; await exportDeck(); [download, orna.pptx] = real;
+      const names = new TextDecoder('latin1').decode(out).match(/ppt\\/media\\/\\w+\\.png/g) || [];
+      let b = ''; for (const c of out) b += String.fromCharCode(c); return { pics, media: new Set(names).size, file: btoa(b) }; })()`);
+    const r = await run(src('flowchart LR\n  A[Error page] --> B[Two]'));
+    if (process.env.SHOTS) await writeFile(join(process.env.SHOTS, 'editor.pptx'), Buffer.from(r.file, 'base64'));
+    assert.strictEqual(r.media, 2, 'a chart and a diagram');
+    for (const [w, h] of r.pics) assert.ok(w > 200 && w < 2400 && h > 60 && h < 1300, `trimmed to its content: ${w}x${h}`);
+    assert.ok(r.pics[0][0] > 1200 && r.pics[0][1] > 700, `the whole chart: ${r.pics[0]}`);
+    const broken = await run(src('flowchart LR\n  A[['));
+    assert.deepStrictEqual([broken.media, broken.pics[1]], [1, null], 'a broken diagram stays text');
+    assert.strictEqual(await tab.eval(`document.querySelectorAll('.draw-frame').length`), 0, 'no frames left behind');
+  } finally {
+    await close();
+    server.close();
+  }
+});
+
 test('every toolbar button inserts a component that renders', async () => {
   const server = await serve();
   const { tab, close } = await launch();

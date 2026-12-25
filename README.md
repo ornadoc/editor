@@ -12,7 +12,8 @@ node --test test/*.test.mjs             # after a build, in a real Chrome (Node 
 ```
 
 - Each build uses the newest Ornadoc version tag; the header shows it. After an Ornadoc release, publish the editor again to pick it up.
-- `wasm/` exposes `orna.render(src)`, `orna.pptx(src)` and `orna.version` to the page. `build.sh` points its `go.mod` at the Ornadoc source in a copy under `.bin/`.
+- `wasm/` exposes `orna.render(src)`, `orna.drawings(src)`, `orna.pptx(src, pngs)` and `orna.version` to the page. `build.sh` points its `go.mod` at the Ornadoc source in a copy under `.bin/`, and adds the [mermaid plugin](https://github.com/ornadoc/plugin-mermaid) (`ORNA_MERMAID`, default `../plugin-mermaid`), which is compiled in.
+- The `.pptx` export shows charts and diagrams as pictures: `orna.drawings` gives a page for each, the browser draws it in a hidden frame, and `orna.pptx` puts the PNGs in the deck. What a browser cannot draw stays text.
 - `web/` is the page: `index.html`, `app.js`, `style.css`. `build.sh` adds `orna.wasm`, Go's `wasm_exec.js`, the logo, starter documents (from Ornadoc's `examples/`) and [Paged.js](https://pagedjs.org) (pinned, checksum-checked), which lays out the PDF preview page by page.
 - Syntax colors (`web/syntax.js`) paint a copy of the text under the textarea, so typing, undo and the caret stay native. Suggestions (`web/suggest.js`, Ctrl+Space) use the VS Code extension's [`catalog.js`](../vscode-ornadoc/catalog.js) and [`complete.js`](../vscode-ornadoc/complete.js), which `build.sh` wraps into `dist/complete.js` - add a block or property there and both editors offer it.
 - The preview runs in a sandboxed iframe without `allow-same-origin`, so a document's scripts cannot reach the editor or its storage.

@@ -3,6 +3,7 @@
 # renderer compiled to WebAssembly, plus the static page in web/.
 # By default it builds the newest Ornadoc version tag (v1.2.3; no pre-releases).
 #   ORNA_SRC=/path/to/repo  build from a local Ornadoc source instead (version "dev")
+#   ORNA_MERMAID=/path/to/repo the mermaid plugin, built in for diagrams (default ../plugin-mermaid)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -24,6 +25,9 @@ paged_sha="f44e35a6d5106d819c3415fd38591de04d3834343c14e50a562b84257e204692"
 
 rm -rf dist .bin/wasm && mkdir -p dist/templates .bin
 cp -r wasm .bin/wasm
+mermaid="${ORNA_MERMAID:-../plugin-mermaid}"
+mkdir .bin/wasm/mermaid
+cp "$mermaid"/{plugin.yaml,mermaid.min.js,init.js} .bin/wasm/mermaid/
 (
   cd .bin/wasm
   go mod edit -replace="github.com/ornadoc/ornadoc=$src"
