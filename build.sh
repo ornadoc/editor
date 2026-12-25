@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Builds the browser editor (editor.ornadoc.com) into dist/: the Ornadoc
 # renderer compiled to WebAssembly, plus the static page in web/.
-# By default it builds the Ornadoc release named in ornadoc-version (one line,
-# a tag such as v1.2.3; Ornadoc's release workflow opens a PR that bumps it).
+# By default it builds the newest Ornadoc version tag (v1.2.3; no pre-releases).
 #   ORNA_SRC=/path/to/repo  build from a local Ornadoc source instead (version "dev")
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -11,9 +10,12 @@ if [[ -n "${ORNA_SRC:-}" ]]; then
   [[ -d "$ORNA_SRC" ]] || { echo "ORNA_SRC=$ORNA_SRC is not a folder" >&2; exit 1; }
   src="$(realpath "$ORNA_SRC")" ver=dev
 else
-  ver="$(tr -d '[:space:]' < ornadoc-version)"
+  repo=https://github.com/ornadoc/ornadoc
+  ver="$(git ls-remote --tags --refs --sort=v:refname "$repo" | sed -nE 's|.*refs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)$|\1|p' | tail -1)"
+  [[ -n "$ver" ]] || { echo "no version tag found in $repo" >&2; exit 1; }
+  echo "building with Ornadoc $ver"
   src="$PWD/.bin/ornadoc-$ver"
-  [[ -d "$src" ]] || git clone -q --depth 1 --branch "$ver" https://github.com/ornadoc/ornadoc "$src"
+  [[ -d "$src" ]] || git clone -q --depth 1 --branch "$ver" "$repo" "$src"
 fi
 
 # Paged.js lays the PDF preview out page by page; pinned and checked.
