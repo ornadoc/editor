@@ -38,6 +38,7 @@ const HINTS = {
 const saved = load();
 let mode = saved.mode || 'web', device = saved.device || 'desktop';
 let last = null, cur = 0, pending = null, pendingTimer = 0, renderTimer = 0, saveTimer = 0, pageW = 860;
+let renderMs = 0, costMs = 0, frameMs = 0, shownAt = 0, seq = 0, pagedJs = '', gutterKey = '';
 let views = {}; // scroll position and slide per mode, kept across re-renders
 
 function load() {
@@ -127,25 +128,33 @@ function goToLine(n) {
   ed.scrollTop = Math.max(0, (n - 6) * parseFloat(getComputedStyle(ed).lineHeight));
 }
 function paintGutter(errLine = 0) {
-  const n = ed.value.split('\n').length;
+  const n = ed.value.split('\n').length, key = n + ':' + errLine;
+  if (key === gutterKey) return; // same numbers: rebuilding them on every key slows typing in long documents
+  gutterKey = key;
   gutter.innerHTML = Array.from({ length: n }, (_, i) => (i + 1 === errLine ? `<span class="err">${i + 1}</span>` : i + 1)).join('\n');
   gutter.scrollTop = ed.scrollTop;
 }
 
 // ---- Rendering ----
+// Waits longer the slower the last render and frame were: quick documents update
+// between keystrokes, slow ones (long, math, paged PDF) at a pause in typing.
 function schedule() {
   clearTimeout(renderTimer);
-  renderTimer = setTimeout(render, ed.value.length > 50000 ? 500 : 220);
+  const least = last?.html.includes('animation:orna-') ? 220 : 60; // each render replays entrance animations
+  renderTimer = setTimeout(render, Math.min(500, Math.max(least, costMs * 3, frameMs)));
 }
 function render() {
   if (!window.orna) return;
   const t0 = performance.now();
   const r = window.orna.render(ed.value);
-  const ms = Math.round(performance.now() - t0);
-  if (r.error) return showProblem(r.error);
+  const ms = performance.now() - t0;
+  costMs = Math.min(renderMs, ms); // the faster of the last two: the first render after loading is far slower
+  renderMs = ms;
+  // Half-typed blocks are errors too: report only what is still wrong at a pause (the next key clears the timer).
+  if (r.error) { renderTimer = setTimeout(showProblem, 250, r.error); return; }
   showProblem('');
   last = r;
-  status.textContent = `Up to date - ${ms} ms`;
+  status.textContent = `Up to date - ${Math.round(ms)} ms`;
   paint();
 }
 function showProblem(msg) {
@@ -171,7 +180,7 @@ function paint() {
   $('#download').disabled = !last || (mode === 'slides' && !deck);
   hint.textContent = HINTS[mode](deck);
   fit();
-  if (last && !(mode === 'slides' && !deck)) show(decorate(last.html));
+  if (last && !(mode === 'slides' && !deck)) { seq++; show(decorate(last.html)); }
 }
 
 // The page's styles for print apply on screen, so Paged.js lays out the printed version.
@@ -195,26 +204,40 @@ const PAGED_CSS = `html,body{background:#e9ecf3!important}.pagedjs_pages{padding
 // virtual-time budget `orna pdf` gives scripts.
 const SETTLED = `function settled(cb){var t0=Date.now();(function p(){var w=[].some.call(document.querySelectorAll('.orna-mermaid pre'),function(e){return !e.querySelector('svg')&&!/error/i.test(e.textContent)});if(!w||Date.now()-t0>5000)return cb();setTimeout(p,50)})()}`;
 
+// The sandboxed frames have no HTTP cache, so a <script src> would download
+// Paged.js again on every edit: fetch it once here and inline it.
+async function loadPaged() {
+  try {
+    const r = await fetch(PAGED);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    pagedJs = (await r.text()).replace(/<\/script/gi, '<\\/script');
+  } catch (err) { console.warn('paged.js: loading it per render instead,', err.message); }
+}
+
 function decorate(html) {
   const v = views[mode] || {};
   const pdf = mode === 'pdf', paged = pdf && last.layout !== 'slides';
   // srcdoc pages resolve URLs against the editor, so history.replaceState
   // throws and "#x" links would load the editor in the frame: both handled here.
-  const boot = `(function(){var y=${+v.y || 0},slide=${+v.slide || 0},paged=${paged};
+  const boot = `(function(){var y=${+v.y || 0},slide=${+v.slide || 0},paged=${paged},at=-1,loaded=false;
 history.replaceState=function(s,t,u){var m=/#(\\d+)$/.exec(u||'');if(m)parent.postMessage({orna:'view',slide:+m[1]},'*')};
 addEventListener('message',function(e){if(e.data==='orna:print')print()});
 addEventListener('error',function(e){parent.postMessage({orna:'error',message:String(e.message)},'*')});
-addEventListener('scroll',function(){parent.postMessage({orna:'view',y:scrollY},'*')},{passive:true});
+addEventListener('scroll',function(){if(loaded||scrollY!==at)parent.postMessage({orna:'view',y:scrollY},'*')},{passive:true});
 document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href');
 if(h.charAt(0)==='#'){e.preventDefault();var t=document.getElementById(decodeURIComponent(h.slice(1)));if(t)t.scrollIntoView()}else{a.target='_blank';a.rel='noopener'}},true);
-function done(){scrollTo(0,y);for(var i=1;i<slide;i++)document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));
-var p=${pdf}&&document.querySelector('.pagedjs_page,.orna-slide');parent.postMessage({orna:'ready',width:p?p.offsetWidth:0},'*')}
+function done(){if(at>=0)return;scrollTo(0,y);at=scrollY;for(var i=1;i<slide;i++)document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));
+var p=${pdf}&&document.querySelector('.pagedjs_page,.orna-slide');parent.postMessage({orna:'ready',seq:${seq},width:p?p.offsetWidth:0},'*')}
 ${SETTLED}
-addEventListener('load',function(){if(!paged)return done();settled(function(){PagedPolyfill.preview().then(done,function(e){parent.postMessage({orna:'error',message:'Paged.js: '+e},'*');done()})})});})();`;
+// Slow images do not hold the preview back; once they are in, the scroll position is restored again
+// (no scroll anchoring until then: it would look like the reader scrolled).
+var root=document.documentElement;if(!paged)root.style.overflowAnchor='none';
+if(!paged)addEventListener('DOMContentLoaded',function(){setTimeout(done,150)});
+addEventListener('load',function(){loaded=true;if(!paged){if(at>=0&&scrollY===at)scrollTo(0,y);done();root.style.overflowAnchor='';return}settled(function(){PagedPolyfill.preview().then(done,function(e){parent.postMessage({orna:'error',message:'Paged.js: '+e},'*');done()})})});})();`;
   let head = `<script>${boot}</script>`;
   if (mode === 'slides') head += `<style>${DECK_CSS}</style>`;
   if (pdf && !paged) head += `<style>${DECK_PDF_CSS}</style>`;
-  if (paged) head += `<script>window.PagedConfig={auto:false}</script><script src="${PAGED}"></script><style>${PAGED_CSS}</style>`;
+  if (paged) head += `<script>window.PagedConfig={auto:false}</script>${pagedJs ? `<script>${pagedJs}</script>` : `<script src="${PAGED}"></script>`}<style>${PAGED_CSS}</style>`;
   return (pdf ? printStyles(html) : html).replace(/<head[^>]*>/i, (m) => m + head);
 }
 
@@ -222,6 +245,7 @@ addEventListener('load',function(){if(!paged)return done();settled(function(){Pa
 // front when ready, so the preview never flashes white or jumps while typing.
 // (Behind, not hidden: Chrome pauses hidden frames, and Paged.js with them.)
 function show(html) {
+  shownAt = performance.now();
   pending = frames[1 - cur];
   pending.srcdoc = html;
   clearTimeout(pendingTimer);
@@ -229,6 +253,7 @@ function show(html) {
 }
 function swap(msg) {
   if (!pending) return;
+  frameMs = performance.now() - shownAt;
   clearTimeout(pendingTimer);
   pending.classList.add('front');
   pending.inert = false;
@@ -244,7 +269,7 @@ addEventListener('message', (e) => {
   const d = e.data;
   if (!d || typeof d !== 'object' || !d.orna) return;
   if (d.orna === 'error') console.warn('preview:', d.message);
-  if (d.orna === 'ready' && pending && e.source === pending.contentWindow) return swap(d);
+  if (d.orna === 'ready' && pending && d.seq === seq && e.source === pending.contentWindow) return swap(d);
   if (d.orna === 'ready' && d.width && e.source === frames[cur].contentWindow) { pageW = d.width + 48; fit(); } // Paged.js after the 5 s fallback
   if (d.orna === 'view' && e.source === frames[cur].contentWindow) views[mode] = { ...views[mode], ...('y' in d ? { y: d.y } : { slide: d.slide }) };
 });
@@ -267,6 +292,7 @@ new ResizeObserver(fit).observe(stage);
 
 function setMode(m) {
   mode = m;
+  if (m === 'pdf' && !pagedJs) loadPaged();
   document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === m));
   save();
   paint();
